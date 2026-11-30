@@ -35,22 +35,6 @@ def flatten_json(data):
     return items
 
 
-param_file = open(f"resources/{trial}/pH_T_O2_citric/params.json")
-params_json = json.load(param_file)
-params = flatten_json(params_json)
-
-initial_conditions = list(params_json["initial_conditions"].values())[1:]
-
-# These scales are roughly the maximum sizes for each species. The solver uses
-# nondimensional quantities, as these are easier to use Bayesian inference with
-scales = list(params_json["scales"].values())[1:]
-short_labels = list(params_json["initial_conditions"].keys())[1:]
-
-# Scaling initial conditions
-initial_conditions_nd = [initial_conditions[j] / scales[j]
-                         for j in range(len(short_labels))]
-
-
 def calculate_Cat(pH, K_w, Cit, M_cit, K_a1_cit, K_a2_cit, K_a3_cit):
     """
     Calculates the concentration of cations (K+, Na+, etc.) at the beginning of the simulation
@@ -64,26 +48,47 @@ def calculate_Cat(pH, K_w, Cit, M_cit, K_a1_cit, K_a2_cit, K_a3_cit):
     return Cat
 
 
+param_file = open(f"resources/{trial}/pH_T_O2_citric/params.json")
+params_json = json.load(param_file)
+params = flatten_json(params_json)
+
+params["Cat"] = calculate_Cat(params["pH"], params["K_w"], params["Cit"], params["M_Cit"], params["K_a1_Cit"],
+                              params["K_a2_Cit"], params["K_a2_Cit"])
+initial_conditions = list(params_json["initial_conditions"].values())[1:] + [params["Cat"]]
+
+# These scales are roughly the maximum sizes for each species. The solver uses
+# nondimensional quantities, as these are easier to use Bayesian inference with
+params_json["initial_conditions"]["Cat"] = params["Cat"]
+params_json["scales"]["Cat_sc"] = params["Cat"]
+params["Cat_sc"] = params["Cat"]
+scales = list(params_json["scales"].values())[1:]
+short_labels = list(params_json["initial_conditions"].keys())[1:]
+
+# Scaling initial conditions
+initial_conditions_nd = [initial_conditions[j] / scales[j]
+                         for j in range(len(short_labels))]
+
+
 t_end = 168
 
 # Run model
 start = time.time()
-for i in range(1000):
+for i in range(100):
     verbose = i % 10 == 0
     sol = run_model_ODE(params, initial_conditions_nd, t_end, Dt=1e-2)
     if verbose:
         print(f"It {i}: {time.time() - start}")
 
 # Plotting the Results
-nrows, ncols = 4, 3
+nrows, ncols = 5, 3
 fig, axs = plt.subplots(nrows, ncols, figsize=(10, 12), sharex=True)
 plt.subplots_adjust(wspace=0.4, hspace=0.4)
 # fig.suptitle('Cocoa bean fermentation')
 
 labels = ['Glucose', 'Fructose', 'Citric Acid', 'Ethanol', 'Lactic Acid', 'Acetic Acid',
-          'Yeast', 'LAB', 'AAB', 'O2', 'Temperature', 'pH']
+          'Yeast', 'LAB', 'AAB', 'O2', 'Temperature', 'pH', 'Cat']
 colors = ['blue', 'orange', 'darkgoldenrod', 'green', 'red', 'purple',
-          'brown', 'pink', 'gray', 'cyan', 'black', 'darkviolet']
+          'brown', 'pink', 'gray', 'cyan', 'black', 'darkviolet', 'forestgreen']
 
 times = np.linspace(0, t_end, t_end + 1)
 q_hourly = lambda symbol: np.interp(times, sol.t, sol.y[short_labels.index(symbol)]) * scales[short_labels.index(symbol)]
@@ -107,9 +112,14 @@ for i in range(11):
         ax.plot(times, q_hourly(short_labels[i]), color=colors[i])
         ax.set_ylabel('mg g(pulp)\\textsuperscript{-1}')
 
-ax_pH = axs[nrows-1, ncols-1]
-ax_pH.plot(times, q_hourly("pH"), color=colors[-1])
-ax_pH.set_title(labels[-1])
+ax_pH = axs[nrows-2, ncols-1]
+ax_pH.plot(times, q_hourly("pH"), color=colors[-2])
+ax_pH.set_title(labels[-2])
+ax_pH.set_xlabel('Time [h]')
+
+ax_Cat = axs[nrows-1, ncols-2]
+ax_Cat.plot(times, q_hourly("Cat"), color=colors[-1])
+ax_Cat.set_title(labels[-1])
 ax_pH.set_xlabel('Time [h]')
 
 fig.savefig(f'resources/{trial}/pH_T_O2_citric/time_traces_ode.png', bbox_inches='tight', dpi=400)
