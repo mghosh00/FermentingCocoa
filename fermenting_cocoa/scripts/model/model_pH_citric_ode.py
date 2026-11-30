@@ -80,19 +80,22 @@ def pH_RHS(_pH, _Cit, _Ac, _LA, params):
 
 
 @njit
-def dCat_dt(params):
-    """The derivative of the concentration of cations as a function of time.
+def dCat_dt(_Cat, _params):
+    """The derivative of the concentration of cations as a function of time. We
+    use a logistic growth equation to model an increasing concentration of cations
+    (from the bean to the pulp) with a carrying capacity, L_Cat. (intrinsic growth
+    rate is r_Cat)
     """
-    return 0.0
+    return _Cat * _params["r_Cat"] * (1 - _Cat / _params["L_Cat"]) / _params["Cat_sc"]
 
 
 @njit
-def H_numerator(_H, _dCit, _dAc, _dLA, _params):
-    Cit_sc, Ac_sc, LA_sc = _params["Cit_sc"], _params["Ac_sc"], _params["LA_sc"]
+def H_numerator(_H, _Cat, _dCit, _dAc, _dLA, _params):
+    Cit_sc, Ac_sc, LA_sc, Cat_sc = _params["Cit_sc"], _params["Ac_sc"], _params["LA_sc"], _params["Cat_sc"]
     M_Cit, K_a1_cit, K_a2_cit, K_a3_cit = _params["M_Cit"], _params["K_a1_Cit"], _params["K_a2_Cit"], _params["K_a3_Cit"]
     M_Ac, K_a_Ac = _params["M_Ac"], _params["K_a_Ac"]
     M_LA, K_a_LA = _params["M_LA"], _params["K_a_LA"]
-    term1 = -dCat_dt(_params)
+    term1 = -dCat_dt(_Cat, _params) * Cat_sc
     term2 = (_dCit * Cit_sc / M_Cit * (K_a1_cit * _H ** 2 + 2 * K_a1_cit * K_a2_cit * _H + 3 * K_a1_cit * K_a2_cit * K_a3_cit) /
              (_H ** 3 + K_a1_cit * _H ** 2 + K_a1_cit * K_a2_cit * _H + K_a1_cit * K_a2_cit * K_a3_cit))
     term3 = _dAc * Ac_sc / M_Ac * K_a_Ac / (_H + K_a_Ac)
@@ -124,13 +127,14 @@ def system(t, states, params):
     """
 
     # Nondimensional states
-    Glc_nd, Fru_nd, Cit_nd, EtOH_nd, LA_nd, Ac_nd, Y_nd, LAB_nd, AAB_nd, O2_nd, T_nd, pH_nd = states
+    Glc_nd, Fru_nd, Cit_nd, EtOH_nd, LA_nd, Ac_nd, Y_nd, LAB_nd, AAB_nd, O2_nd, T_nd, pH_nd, Cat_nd = states
 
     # Dimensional states (to be inserted into equations)
     Glc, Fru = Glc_nd * params["Glc_sc"], Fru_nd * params["Fru_sc"]
     Cit, EtOH, LA = Cit_nd * params["Cit_sc"], EtOH_nd * params["EtOH_sc"], LA_nd * params["LA_sc"]
     Ac, Y, LAB = Ac_nd * params["Ac_sc"], Y_nd * params["Y_sc"], LAB_nd * params["LAB_sc"]
     AAB, O2, T, pH = AAB_nd * params["AAB_sc"], O2_nd * params["O2_sc"], T_nd * params["T_sc"], pH_nd * params["pH_sc"]
+    Cat = Cat_nd * params["Cat_sc"]
     H = pow(10, -pH)
 
     # To prevent concentrations going below zero
@@ -234,10 +238,11 @@ def system(t, states, params):
                  params['Q_L'] * (T - T_e)
          ) / params['T_sc']
 
-    dH = (H_numerator(H, dCit, dAc, dLA, params) / H_denominator(H, Cit, Ac, LA, params))
+    dH = (H_numerator(H, Cat, dCit, dAc, dLA, params) / H_denominator(H, Cit, Ac, LA, params))
     dpH = - dH / (H * np.log(10)) / params['pH_sc']
+    dCat = dCat_dt(Cat, params)
 
-    return [dGlc, dFru, dCit, dEtOH, dLA, dAc, dY, dLAB, dAAB, dO2, dT, dpH]
+    return [dGlc, dFru, dCit, dEtOH, dLA, dAc, dY, dLAB, dAAB, dO2, dT, dpH, dCat]
 
 
 def run_model_ODE(params, initial_conditions, t_end, Dt=1e-2,
